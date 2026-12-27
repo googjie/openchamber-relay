@@ -1,0 +1,17 @@
+/dist/
+/private/
+/oc-relay
+*.key
+*.crt
+*.pem
+*.csr
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.der
+*password*.txt
+relay.url
+relay.json
+.env*
+.DS_Store

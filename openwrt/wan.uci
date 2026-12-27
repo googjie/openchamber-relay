@@ -1,0 +1,9 @@
+set firewall.oc_relay=redirect
+set firewall.oc_relay.name='OpenChamber mTLS'
+set firewall.oc_relay.family='ipv4'
+set firewall.oc_relay.src='wan'
+set firewall.oc_relay.proto='tcp'
+set firewall.oc_relay.src_dport='443'
+set firewall.oc_relay.dest_port='9443'
+set firewall.oc_relay.target='DNAT'
+set firewall.oc_relay.reflection='0'

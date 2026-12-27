@@ -15,7 +15,7 @@ The reference platform is a GL.iNet Flint 2 (ARM64). The relay also runs as a st
 
 ## LuCI management on OpenWrt
 
-For the ARM64 migration bundle and installation over an existing relay, see [LuCI setup](luci/README.md). This branch changes admission to CA-issued client identities. The managed listener also enforces the local revocation list.
+For the ARM64 migration bundle and installation over an existing relay, see [LuCI setup](https://github.com/googjie/openchamber-relay/tree/main/luci). From v0.2.0, admission uses CA-issued client identities. The managed listener also enforces the local revocation list.
 
 ## Installation
 
@@ -146,4 +146,4 @@ On Android 11, import `phone.p12` as a VPN and apps certificate using the passwo
 
 ## Development
 
-Go 1.26 or newer, Make and OpenSSL are required. Run `make test` for certificate, role, forwarding and provisioning tests. Run `make build` for a local executable or `make release` for the four Linux archives in `dist/`. Push a version tag such as `v0.1.0` to run the GitHub Actions release job. Only explicitly selected files are packaged.
+Go 1.26 or newer, Make and OpenSSL are required. Run `make test` for certificate, role, forwarding and provisioning tests. Run `make build` for a local executable or `make release` for the four Linux archives and the ARM64 LuCI migration bundle in `dist/`. Push a version tag such as `v0.1.0` to run the GitHub Actions release job. Only explicitly selected files are packaged.

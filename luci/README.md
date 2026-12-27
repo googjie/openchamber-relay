@@ -11,15 +11,17 @@ This is a migration for an ARM64 router running the standalone relay with its or
 
 ## Build and install
 
-Run the following on the trusted build machine at the repository root. Substitute the LAN SSH host, verify its host key, and set the local path to your existing EC issuer key. The script reads that key over SSH standard input. The public bundle contains no secrets.
+Download `oc-relay-luci-arm64.tar.gz` and `SHA256SUMS` from the [same release](https://github.com/googjie/openchamber-relay/releases/latest). Verify the checksum on a trusted Linux computer. To build from source instead, run `sh scripts/luci.sh` at the repository root and use the archive in `dist/`.
+
+Substitute the LAN SSH host, verify its host key, and set the local path to your existing EC issuer key. The script reads that key over SSH standard input. The public bundle contains no secrets.
 
 ```sh
-sh scripts/luci.sh
+grep '  oc-relay-luci-arm64.tar.gz$' SHA256SUMS | sha256sum -c - || exit 1
 ROUTER=root@router.lan
 CA_KEY=/path/to/offline/ca.key
 stage=$(ssh "$ROUTER" 'umask 077; mktemp -d /tmp/oc-luci.XXXXXX') || exit 1
 test -n "$stage" || exit 1
-ssh "$ROUTER" "cd '$stage' && tar xzf -" < dist/oc-relay-luci-arm64.tar.gz || exit 1
+ssh "$ROUTER" "cd '$stage' && tar xzf -" < oc-relay-luci-arm64.tar.gz || exit 1
 ssh "$ROUTER" "cd '$stage/oc-relay-luci' && sh install.sh" < "$CA_KEY"
 ```
 

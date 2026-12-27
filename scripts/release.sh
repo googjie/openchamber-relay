@@ -22,6 +22,8 @@ for arch in arm64 amd64 armv7 riscv64; do
     tar -czf "dist/$name.tar.gz" -C "$work" "$name"
     set -- "$@" "$name.tar.gz"
 done
+sh scripts/luci.sh
+set -- "$@" oc-relay-luci-arm64.tar.gz
 cd dist
 if command -v sha256sum >/dev/null; then
     sha256sum "$@" > SHA256SUMS

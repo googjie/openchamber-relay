@@ -3,6 +3,10 @@
 set -e
 cd "$(dirname "$0")"
 test "$(id -u)" = 0
+if [ -e /etc/oc-relay/devices.json ] || [ -e /etc/config/oc_relay ]; then
+    echo "A LuCI-managed relay is present. Refusing to overwrite its service and credentials." >&2
+    exit 1
+fi
 case "$(uname -m):$(cat arch)" in
     aarch64:arm64|arm64:arm64|x86_64:amd64|armv7l:armv7|riscv64:riscv64) ;;
     *) echo "Wrong architecture or missing arch file" >&2; exit 1 ;;

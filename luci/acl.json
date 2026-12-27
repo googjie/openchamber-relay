@@ -1,0 +1,9 @@
+{
+  "luci-app-oc-relay": {
+    "description": "Manage OpenChamber Relay",
+    "read": { "ubus": { "oc-relay": [ "status", "describe" ] } },
+    "write": { "ubus": { "oc-relay": [
+      "settings", "service", "renew", "issue", "revoke", "rename", "backup", "restore"
+    ] } }
+  }
+}

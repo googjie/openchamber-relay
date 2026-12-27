@@ -33,6 +33,7 @@ func testCertificates(t *testing.T) (string, tls.Certificate, tls.Certificate, t
 			NotBefore: time.Now().Add(-time.Hour), NotAfter: until, BasicConstraintsValid: true,
 			KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{usage}, DNSNames: []string{"relay.test"}}
 		if name == "ca" {
+			cert.NotAfter = time.Now().AddDate(5, 0, 0)
 			cert.IsCA = true
 			cert.KeyUsage = x509.KeyUsageCertSign
 			cert.ExtKeyUsage = nil
@@ -86,7 +87,7 @@ func TestHandshake(t *testing.T) {
 		ok   bool
 	}{
 		{"host", cfg, host, true}, {"phone", cfg, phone, true}, {"missing", cfg, tls.Certificate{}, false},
-		{"same CA but unlisted", cfg, unlisted, false}, {"expired", expiredCfg, expired, false}, {"server EKU", wrongCfg, wrongUsage, false},
+		{"same CA, new device", cfg, unlisted, true}, {"expired", expiredCfg, expired, false}, {"server EKU", wrongCfg, wrongUsage, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, b := net.Pipe()

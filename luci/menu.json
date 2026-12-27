@@ -1,0 +1,8 @@
+{
+  "admin/services/oc-relay": {
+    "title": "OpenChamber Relay",
+    "order": 45,
+    "action": { "type": "view", "path": "oc-relay" },
+    "depends": { "acl": [ "luci-app-oc-relay" ] }
+  }
+}

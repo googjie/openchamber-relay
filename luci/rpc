@@ -1,0 +1,13 @@
+#!/bin/sh
+case "$1" in
+    list)
+        echo '{"status":{"payload":"s"},"describe":{"payload":"s"},"settings":{"payload":"s"},"service":{"payload":"s"},"renew":{"payload":"s"},"issue":{"payload":"s"},"revoke":{"payload":"s"},"rename":{"payload":"s"},"backup":{"payload":"s"},"restore":{"payload":"s"}}'
+        ;;
+    call)
+        case "$2" in
+            status|describe|settings|service|renew|issue|revoke|rename|backup|restore)
+                exec /usr/bin/oc-relay admin "$2" ;;
+            *) exit 1 ;;
+        esac ;;
+    *) exit 1 ;;
+esac

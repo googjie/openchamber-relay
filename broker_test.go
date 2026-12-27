@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"net/http/httptest"
 	"net/url"
@@ -21,6 +22,11 @@ func TestRelay(t *testing.T) {
 	dir, host, phone, _, _, _ := testCertificates(t)
 	cfg, handler, err := config(dir)
 	if err != nil {
+		t.Fatal(err)
+	}
+	handler.registry = dir + "/devices.json"
+	registry := database{Devices: map[string]device{}, Revoked: map[string]bool{}}
+	if err := registry.save(handler.registry); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewUnstartedServer(handler)
@@ -71,13 +77,12 @@ func TestRelay(t *testing.T) {
 	now := time.Now()
 	control := query("host-control", "", now)
 	client := query("client", "", now)
-	dial(phone, control, 403)
-	dial(host, client, 403)
+
 	dial(host, query("host-control", "", now.Add(-2*time.Minute)), 403)
 	bad := query("host-control", "", now)
 	bad.Set("sig", "invalid")
 	dial(host, bad, 403)
-	ctrl := dial(host, control, 101)
+	ctrl := dial(phone, control, 101)
 	defer ctrl.Close()
 	readEvent := func(kind string) string {
 		t.Helper()
@@ -91,7 +96,20 @@ func TestRelay(t *testing.T) {
 		return e.ID
 	}
 	readEvent("sync")
-	mobile := dial(phone, client, 101)
+	// A second, independently signed host must leave the first room alive.
+	originalKey, originalID, originalJWK := key, id, jwk
+	key = must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
+	point = must(key.PublicKey.Bytes())
+	jwk = fmt.Sprintf(`{"crv":"P-256","kty":"EC","x":"%s","y":"%s"}`, b64.EncodeToString(point[1:33]), b64.EncodeToString(point[33:]))
+	hash = sha256.Sum256([]byte(jwk))
+	id = b64.EncodeToString(hash[:])
+	second := dial(host, query("host-control", "", now), 101)
+	var sync event
+	if err := second.ReadJSON(&sync); err != nil || sync.Type != "sync" {
+		t.Fatal(err)
+	}
+	key, id, jwk = originalKey, originalID, originalJWK
+	mobile := dial(host, client, 101)
 	cid := readEvent("connected")
 	if cid == "" {
 		t.Fatal("missing connection ID")
@@ -109,7 +127,14 @@ func TestRelay(t *testing.T) {
 	}
 	send(mobile, data, ws.TextMessage, "hello")
 	send(data, mobile, ws.BinaryMessage, "\x00\xff")
-	mobile.Close()
+	registry.Revoked[fingerprint(must(x509.ParseCertificate(host.Certificate[0])))] = true
+	if err := registry.save(handler.registry); err != nil {
+		t.Fatal(err)
+	}
+	handler.enforce()
+	if _, _, err := mobile.ReadMessage(); err == nil {
+		t.Fatal("revoked client still connected")
+	}
 	if readEvent("disconnected") != cid {
 		t.Fatal("unexpected disconnection")
 	}

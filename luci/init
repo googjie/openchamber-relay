@@ -1,0 +1,22 @@
+#!/bin/sh /etc/rc.common
+USE_PROCD=1
+START=95
+STOP=10
+
+start_service() {
+    local port limit
+    config_load oc_relay || return 1
+    config_get port main local_port 9443
+    config_get limit main limit 48
+    mkdir -p /var/run/oc-relay || return 1
+    chown ocrelay:ocrelay /var/run/oc-relay || return 1
+    chmod 700 /var/run/oc-relay || return 1
+    procd_open_instance
+    procd_set_param command /usr/bin/oc-relay -managed -listen "0.0.0.0:$port" -limit "$limit" -dir /etc/oc-relay
+    procd_set_param user ocrelay
+    procd_set_param group ocrelay
+    procd_set_param env GOMEMLIMIT=48MiB GOMAXPROCS=2
+    procd_set_param respawn 3600 5 5
+    procd_set_param stderr 1
+    procd_close_instance
+}

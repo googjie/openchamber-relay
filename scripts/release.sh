@@ -18,7 +18,7 @@ for arch in arm64 amd64 armv7 riscv64; do
     go build -mod=readonly -trimpath -ldflags='-s -w' -o "$stage/router/oc-relay.bin" .
     printf '%s\n' "$arch" > "$stage/router/arch"
     cp openwrt/oc-relay openwrt/install.sh openwrt/wan.uci "$stage/router/"
-    cp README.md provision.sh openwrt/Go-LICENSE openwrt/websocket-LICENSE "$stage/"
+    cp README.md provision.sh openwrt/*-LICENSE "$stage/"
     tar -czf "dist/$name.tar.gz" -C "$work" "$name"
     set -- "$@" "$name.tar.gz"
 done

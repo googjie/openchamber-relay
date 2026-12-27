@@ -2,12 +2,13 @@ package main
 
 import (
 	"crypto/rand"
-	"crypto/x509"
+
 	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	ws "github.com/gorilla/websocket"
@@ -20,9 +21,10 @@ const (
 )
 
 type broker struct {
-	host   *x509.Certificate
-	mu     sync.Mutex
-	active *room
+	*monitor
+	registry string
+	mu       sync.Mutex
+	rooms    map[string]*room
 }
 type room struct {
 	serverID string
@@ -73,11 +75,12 @@ func (b *broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cert := r.TLS.PeerCertificates[0]
-	allowed := role == "client" && !cert.Equal(b.host)
-	if cert.Equal(b.host) && (role == "host-control" || role == "host-data") {
+	allowed := role == "client"
+	if role == "host-control" || role == "host-data" {
 		allowed = signed(q, time.Now())
 	}
 	if !allowed {
+		b.reject("Invalid role or host signature")
 		http.Error(w, "forbidden", 403)
 		return
 	}
@@ -86,6 +89,10 @@ func (b *broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.Close()
+	defer b.track(c, r, role, id)()
+	if b.authorize(cert) != nil {
+		return
+	}
 	expiry := time.AfterFunc(time.Until(cert.NotAfter), func() { c.Close() })
 	defer expiry.Stop()
 	c.SetReadLimit(70 * 1024)
@@ -134,8 +141,8 @@ func (r *room) stop() {
 func (b *broker) control(id string, c *ws.Conn) {
 	r := &room{id, c, make(chan event, 32), make(map[string]*session)}
 	b.mu.Lock()
-	old := b.active
-	b.active = r
+	old := b.rooms[id]
+	b.rooms[id] = r
 	if old != nil {
 		old.stop()
 	}
@@ -143,7 +150,7 @@ func (b *broker) control(id string, c *ws.Conn) {
 	if old != nil {
 		closeWith(old.control, 4001, "Control replaced")
 	}
-	log.Print("WSL connected")
+	log.Print("Host connected")
 	go func() {
 		defer c.Close()
 		c.SetWriteDeadline(time.Now().Add(writeTimeout))
@@ -164,17 +171,17 @@ func (b *broker) control(id string, c *ws.Conn) {
 		}
 	}
 	b.mu.Lock()
-	if b.active == r {
-		b.active = nil
+	if b.rooms[id] == r {
+		delete(b.rooms, id)
 		r.stop()
-		log.Print("WSL disconnected")
+		log.Print("Host disconnected")
 	}
 	b.mu.Unlock()
 }
 
 func (b *broker) connect(id, cid string, c *ws.Conn) {
 	b.mu.Lock()
-	r := b.active
+	r := b.rooms[id]
 	if r == nil || r.serverID != id {
 		b.mu.Unlock()
 		closeWith(c, 4008, "Host unavailable")
@@ -190,7 +197,7 @@ func (b *broker) connect(id, cid string, c *ws.Conn) {
 		s.data = c
 		close(s.ready)
 		b.mu.Unlock()
-		copyMessages(s.client, c)
+		copyMessages(s.client, c, &b.toClient)
 		s.client.Close()
 		return
 	}
@@ -208,13 +215,13 @@ func (b *broker) connect(id, cid string, c *ws.Conn) {
 	// Leave the initial hello in the TCP buffer until host-data arrives.
 	select {
 	case <-s.ready:
-		copyMessages(s.data, c)
+		copyMessages(s.data, c, &b.toHost)
 	case <-time.After(waitForHost):
 		closeWith(c, 4008, "Data connection timeout")
 	}
 	b.mu.Lock()
 	delete(r.clients, cid)
-	if b.active == r {
+	if b.rooms[id] == r {
 		r.notify(event{"disconnected", cid})
 	}
 	if s.data != nil {
@@ -223,7 +230,7 @@ func (b *broker) connect(id, cid string, c *ws.Conn) {
 	b.mu.Unlock()
 }
 
-func copyMessages(dst, src *ws.Conn) {
+func copyMessages(dst, src *ws.Conn, counter *atomic.Int64) {
 	for {
 		kind, in, err := src.NextReader()
 		if err != nil {
@@ -237,7 +244,9 @@ func copyMessages(dst, src *ws.Conn) {
 		if err != nil {
 			return
 		}
-		if _, err = io.Copy(out, in); err != nil {
+		n, err := io.Copy(out, in)
+		counter.Add(n)
+		if err != nil {
 			return
 		}
 		if out.Close() != nil {

@@ -3,7 +3,7 @@
 [![Build and test](https://github.com/googjie/openchamber-relay/actions/workflows/build.yml/badge.svg)](https://github.com/googjie/openchamber-relay/actions/workflows/build.yml)
 [Download a Linux bundle](https://github.com/googjie/openchamber-relay/releases/latest)
 
-An independent Go implementation of the [OpenChamber Private Relay v1 transport](https://github.com/openchamber/openchamber/blob/e4c510179ea7ce3d8fbd5a99035f310f9fde4e92/packages/web/server/lib/relay/DOCUMENTATION.md) for one host and one phone. Both endpoints connect outbound. The relay requires mutual TLS and forwards OpenChamber's end-to-end encrypted messages.
+An independent Go implementation of the [OpenChamber Private Relay v1 transport](https://github.com/openchamber/openchamber/blob/e4c510179ea7ce3d8fbd5a99035f310f9fde4e92/packages/web/server/lib/relay/DOCUMENTATION.md) for multiple hosts and clients. Both endpoints connect outbound. The relay requires mutual TLS and forwards OpenChamber's end-to-end encrypted messages.
 
 ```text
 Android 11  ── WSS + mTLS ──▶  OpenWrt  ◀── WSS + mTLS ──  Node.js in WSL
@@ -12,6 +12,10 @@ Android 11  ── WSS + mTLS ──▶  OpenWrt  ◀── WSS + mTLS ──  N
 ```
 
 The reference platform is a GL.iNet Flint 2 (ARM64). The relay also runs as a standalone Linux binary. The OpenWrt installer uses procd. You need **mTLS-capable clients** on both ends. See the [companion builds](https://github.com/googjie/openchamber/releases/tag/2.10.2-mtls.1) and [source branch](https://github.com/googjie/openchamber/tree/feature/relay-mtls).
+
+## LuCI management on OpenWrt
+
+For the ARM64 migration bundle and installation over an existing relay, see [LuCI setup](luci/README.md). This branch changes admission to CA-issued client identities. The managed listener also enforces the local revocation list.
 
 ## Installation
 
@@ -134,12 +138,12 @@ On Android 11, import `phone.p12` as a VPN and apps certificate using the passwo
 
 ## Operation and limits
 
-* TLS 1.3 verifies the client chain against the configured CA and checks the exact leaf certificate. The phone may use only `client`. The host may use `host-control` and `host-data` and must sign the request. The timestamp tolerance is 90 seconds.
-* The host keeps a control socket open. Each client gets a separate host data socket. The relay allows eight concurrent client sessions and waits up to 20 seconds for a data socket.
+* TLS 1.3 requires a valid non-CA certificate directly signed by the configured CA with the single `clientAuth` EKU. Any admitted identity can use `client`, `host-control` or `host-data`. Both host roles must sign the request. The timestamp tolerance is 90 seconds.
+* The host keeps a control socket open. Each client gets a separate host data socket. Each server ID allows eight concurrent client sessions and waits up to 20 seconds for a data socket.
 * The relay sees addresses, server identifiers, timing and sizes. OpenChamber endpoints handle pairing and payload encryption. Public sharing, webhook storage and cloud push are outside this relay's scope.
-* Leaf certificates last 365 days. Plan replacement before expiry. To rotate all credentials, provision a new directory and update all three devices together. If a device is lost, stop the service until its certificate has been replaced. Restart the relay after changing any pins.
+* Initial leaf certificates last 365 days. In managed mode, revoke a lost device in LuCI. Standalone mode has no registry or automatic renewal. To remove trust in a compromised credential in standalone mode, stop the service and rotate the CA and identities.
 * For diagnostics, run `logread -e oc-relay` and `/etc/init.d/oc-relay status`. Check the endpoint name, clock, certificate pins and network path before troubleshooting pairing.
 
 ## Development
 
-Go 1.25 or newer, Make and OpenSSL are required. Run `make test` for certificate, role, forwarding and provisioning tests. Run `make build` for a local executable or `make release` for the four Linux archives in `dist/`. Push a version tag such as `v0.1.0` to run the GitHub Actions release job. Only explicitly selected files are packaged.
+Go 1.26 or newer, Make and OpenSSL are required. Run `make test` for certificate, role, forwarding and provisioning tests. Run `make build` for a local executable or `make release` for the four Linux archives in `dist/`. Push a version tag such as `v0.1.0` to run the GitHub Actions release job. Only explicitly selected files are packaged.

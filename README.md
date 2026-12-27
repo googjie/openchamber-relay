@@ -7,8 +7,8 @@ An independent Go implementation of the [OpenChamber Private Relay v1 transport]
 
 ```text
 Android 11  ── WSS + mTLS ──▶  OpenWrt  ◀── WSS + mTLS ──  Node.js in WSL
-                             443 → 9443
                          wss://relay.example.org/ws
+                         TCP 443 → local TCP 9443
 ```
 
 The reference platform is a GL.iNet Flint 2 (ARM64). The relay also runs as a standalone Linux binary. The OpenWrt installer uses procd. You need **mTLS-capable clients** on both ends. See the [companion builds](https://github.com/googjie/openchamber/releases/tag/2.10.2-mtls.1) and [source branch](https://github.com/googjie/openchamber/tree/feature/relay-mtls).
@@ -70,13 +70,52 @@ ssh "$ROUTER" 'logread -e oc-relay'
 
 The installer checks the architecture, creates an unprivileged `ocrelay` service account if supported, installs the five credential files under `/etc/oc-relay`, enables the service and restarts it. If your firmware lacks the user helpers, create a dedicated non-root user and group named `ocrelay` first. After checking the service, remove the printed temporary staging directory on the router. It contains a copy of the server key.
 
-**The installer leaves firewall and LuCI settings unchanged.** The service listens on IPv4 port 9443. Review `router/wan.uci` as an optional example for redirecting WAN TCP 443 to the local relay on 9443. Check zone names, existing redirects, IPv6 and remote administration on your firmware before applying any rules. Keep management access restricted to LAN. Test externally and ensure the WAN endpoint requires a client certificate. LAN clients using the same public hostname may need a separate destination-specific redirect. Preserve access to the router's LAN management address.
+**The installer leaves firewall and LuCI settings unchanged.** On OpenWrt, configure [port 443 sharing](#sharing-port-443-with-luci) separately.
 
 For plain Linux, run the binary as a dedicated user with read access to the router credentials.
 
 ```sh
 ./router/oc-relay.bin -listen 0.0.0.0:9443 -dir /etc/oc-relay
 ```
+
+#### Sharing port 443 with LuCI
+
+Keep LuCI on HTTPS port 443 and the relay on local port 9443. Both OpenChamber clients use `wss://relay.example.org/ws` on the default port 443, including when the phone switches to home Wi-Fi. OpenWrt redirects selected connections **before TLS starts**. The firewall matches the incoming zone and destination address. The relay then handles TLS and checks the client certificate.
+
+| Connection | Destination | Expected result |
+| --- | --- | --- |
+| Internet → router | Public IPv4, TCP 443 | WAN redirect → relay on 9443 |
+| Home Wi-Fi → router | Same public IPv4, TCP 443 | LAN redirect → relay on 9443 |
+| Home Wi-Fi → router | Router's LAN address, TCP 443 | LuCI over HTTPS |
+| Home Wi-Fi → router | Router's LAN address, TCP 80 | Existing HTTP behavior, such as redirecting to HTTPS |
+
+**WAN.** Review `router/wan.uci` in the release bundle (source file `openwrt/wan.uci`). It redirects all IPv4 TCP 443 traffic arriving in the WAN zone to the local relay. Check for other services using that port first. Keep remote administration disabled and leave inbound WAN access to 9443 blocked. These rules cover IPv4 only. Check IPv6 management access separately before publishing an AAAA record.
+
+**LAN.** If the phone resolves the relay name to the router's public IPv4 and reaches it through the LAN, add a separate redirect. The following example uses `/etc/config/firewall` syntax. Replace `203.0.113.10` with the router's public IPv4 and check the zone name.
+
+```uci
+config redirect 'oc_relay_lan'
+        option name 'OpenChamber mTLS from LAN'
+        option family 'ipv4'
+        option src 'lan'
+        option src_dip '203.0.113.10'
+        option proto 'tcp'
+        option src_dport '443'
+        option dest_port '9443'
+        option target 'DNAT'
+        option reflection '0'
+```
+
+**Keep `src_dip` in the LAN rule.** It limits the redirect to the original destination IPv4. Omitting it can divert ordinary HTTPS traffic from LAN devices, including requests for LuCI. Update the rule if the public address changes. If local DNS returns the router's LAN address for the relay name, the phone will reach LuCI instead.
+
+**Verify both paths.** Open LuCI over HTTPS at the router's LAN address. Connect the app over mobile data and then over home Wi-Fi. On the router, compare the matching rule counters before and after each new connection.
+
+```sh
+netstat -lntp | grep -E ':(80|443|9443) '
+nft list ruleset | grep -F 'OpenChamber mTLS'
+```
+
+Expect `uhttpd` on 443 and `oc-relay` on 9443. The WAN counter should increase on mobile data and the LAN counter on home Wi-Fi. If a counter stays at zero, check DNS and the client's VPN route. From outside the LAN, a connection without a client certificate should fail during TLS. If you see LuCI, disable WAN management access and review the firewall rules.
 
 ### 4. Connect the host and phone
 
